@@ -1,0 +1,542 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=yes">
+    <title>智慧班级 · 积分管理系统</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0-beta3/css/all.min.css">
+    <style>
+        /* 基础字体舒适 */
+        html { font-size: 17px; }
+        @media (max-width: 640px) { html { font-size: 16px; } }
+        body {
+            font-family: 'Inter', system-ui, 'Segoe UI', 'Poppins', sans-serif;
+            background: linear-gradient(135deg, #f6f9fc 0%, #eef2ff 50%, #f9f3ff 100%);
+            background-attachment: fixed;
+        }
+        .student-card, .student-drag-card { transition: all 0.2s cubic-bezier(0.2, 0.9, 0.4, 1.1); }
+        .student-card:hover { transform: translateY(-4px); box-shadow: 0 15px 20px -12px rgba(0, 0, 0, 0.15); }
+        .student-drag-card:hover { transform: translateY(-3px); box-shadow: 0 10px 15px -8px rgba(0, 0, 0, 0.12); cursor: grab; }
+        .student-card.selected { border: 3px solid #fbbf24; background-color: #fffbeb; transform: scale(1.01); box-shadow: 0 15px 25px -8px rgba(245, 158, 11, 0.25); }
+        .drop-zone-highlight { background-color: rgba(251, 191, 36, 0.2); border: 2px dashed #f59e0b; border-radius: 1rem; }
+        .group-border-1 { border-left: 6px solid #3b82f6; }
+        .group-border-2 { border-left: 6px solid #ef4444; }
+        .group-border-3 { border-left: 6px solid #10b981; }
+        .group-border-4 { border-left: 6px solid #f59e0b; }
+        .group-border-5 { border-left: 6px solid #8b5cf6; }
+        .group-border-6 { border-left: 6px solid #ec489a; }
+        .sparkle-star { position: fixed; font-size: 1.6rem; pointer-events: none; z-index: 9999; animation: floatUp 0.9s ease-out forwards; }
+        @keyframes floatUp { 0% { transform: translateY(0) scale(0.6); opacity: 1; } 100% { transform: translateY(-90px) scale(1.2); opacity: 0; } }
+        .rolling-name { transition: all 0.08s linear; text-shadow: 0 0 8px #fbbf24; }
+        .quick-btn:active, .group-header-btn:active, .group-quick-score:active { transform: scale(0.94); }
+        ::-webkit-scrollbar { width: 7px; height: 7px; }
+        ::-webkit-scrollbar-track { background: #f1f1f1; border-radius: 10px; }
+        ::-webkit-scrollbar-thumb { background: #fbbf24; border-radius: 10px; }
+        .card-flip-animation { animation: bouncePop 0.4s cubic-bezier(0.34, 1.2, 0.64, 1); }
+        @keyframes bouncePop { 0% { transform: scale(0.9); opacity: 0; } 70% { transform: scale(1.02); } 100% { transform: scale(1); opacity: 1; } }
+
+        /* 视觉层级 */
+        .student-name { font-size: 1.6rem; font-weight: 800; letter-spacing: -0.01em; line-height: 1.2; }
+        .student-score { font-size: 1.4rem; font-weight: 700; color: #ef4444; margin-top: 0.25rem; margin-bottom: 0.25rem; }
+        .drag-name { font-size: 1.55rem; font-weight: 800; line-height: 1.3; letter-spacing: -0.01em; }
+        .drag-score { font-size: 1.2rem; font-weight: 700; color: #ef4444; margin-top: 0.4rem; }
+        .group-title { font-size: 1rem; font-weight: 700; }
+        .group-member-count { font-size: 0.7rem; }
+        #selectedStudentName { font-size: 1.3rem; font-weight: 800; }
+        .rank-student-name { font-size: 1rem; font-weight: 700; }
+        .badge-text { font-size: 0.7rem; }
+
+        /* 分组卡片栅格布局：每行5列，响应式 */
+        .drop-zone {
+            display: grid;
+            grid-template-columns: repeat(5, minmax(0, 1fr));
+            gap: 1rem;
+            align-items: start;
+        }
+        .student-drag-card {
+            width: 100%;
+            padding: 0.9rem 0.5rem;
+            background-color: white;
+            border-radius: 0.75rem;
+            box-shadow: 0 4px 12px rgba(0,0,0,0.05);
+        }
+        .student-drag-card .drag-name,
+        .student-drag-card .drag-score {
+            word-break: break-word;
+            text-align: center;
+        }
+        @media (max-width: 1200px) { .drop-zone { grid-template-columns: repeat(5, minmax(0, 1fr)); } }
+        @media (max-width: 1024px) { .drop-zone { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+        @media (max-width: 768px) { .drop-zone { grid-template-columns: repeat(3, minmax(0, 1fr)); } .drag-name { font-size: 1.3rem; } .drag-score { font-size: 1rem; } .student-drag-card { padding: 0.7rem 0.3rem; } }
+        @media (max-width: 540px) { .drop-zone { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+    </style>
+</head>
+<body>
+    <div class="max-w-7xl mx-auto px-4 py-5 md:py-6">
+        <!-- 头部班级栏 -->
+        <div class="flex flex-wrap justify-between items-center gap-4 mb-6">
+            <div class="flex items-center gap-3 bg-white/80 backdrop-blur-sm rounded-full px-5 py-2 shadow-md border border-white/50">
+                <span class="text-4xl drop-shadow">🎯</span>
+                <h1 class="text-xl md:text-2xl font-black bg-gradient-to-r from-indigo-600 via-amber-500 to-rose-500 bg-clip-text text-transparent">班级积分乐园</h1>
+                <span class="text-3xl drop-shadow">✨</span>
+            </div>
+            <div class="flex flex-wrap gap-2 items-center">
+                <div class="flex items-center gap-1 bg-white rounded-full px-3 py-1 shadow-md">
+                    <i class="fas fa-school text-amber-500"></i>
+                    <select id="classSelect" class="bg-transparent font-semibold outline-none text-gray-700 cursor-pointer py-1 text-sm"></select>
+                    <button id="addClassBtn" class="w-7 h-7 rounded-full bg-indigo-100 hover:bg-indigo-200" title="新增班级"><i class="fas fa-plus text-indigo-600 text-xs"></i></button>
+                    <button id="deleteClassBtn" class="w-7 h-7 rounded-full bg-rose-100 hover:bg-rose-200" title="删除当前班级"><i class="fas fa-trash-alt text-rose-600 text-xs"></i></button>
+                </div>
+                <button id="rankShowBtn" class="bg-amber-500 text-white px-3 py-1.5 rounded-full shadow-md text-sm font-bold"><i class="fas fa-trophy"></i> 荣耀榜</button>
+                <button id="randomCallBtn" class="bg-rose-500 text-white px-3 py-1.5 rounded-full shadow-md text-sm font-bold"><i class="fas fa-dice-d6"></i> 滚动点名</button>
+                <button id="randomGroupBtn" class="bg-purple-500 text-white px-3 py-1.5 rounded-full shadow-md text-sm font-bold"><i class="fas fa-random"></i> 随机分组</button>
+                <button id="batchModalBtn" class="bg-cyan-500 text-white px-3 py-1.5 rounded-full shadow-md text-sm font-bold"><i class="fas fa-edit"></i> 批量导入</button>
+                <button id="exportAllHistoryBtn" class="bg-gray-700 text-white px-3 py-1.5 rounded-full shadow-md text-sm font-bold"><i class="fas fa-download"></i> 成长记录</button>
+            </div>
+        </div>
+
+        <!-- 视图切换 -->
+        <div class="flex justify-center gap-4 mb-6">
+            <button id="viewAllBtn" class="px-5 py-2 rounded-full font-bold shadow transition-all bg-amber-500 text-white"><i class="fas fa-border-all"></i> 全班风采</button>
+            <button id="viewGroupBtn" class="px-5 py-2 rounded-full font-bold shadow transition-all bg-white text-indigo-600 border border-indigo-200 hover:bg-indigo-50"><i class="fas fa-layer-group"></i> 小组作战</button>
+        </div>
+
+        <!-- 积分操作栏（全班视图） -->
+        <div id="scoreActionBar" class="mb-6 bg-white/90 backdrop-blur-sm rounded-2xl shadow-md p-4 transition-all hidden border border-amber-100">
+            <div class="flex flex-wrap items-center justify-between gap-3">
+                <div class="flex items-center gap-2">
+                    <i class="fas fa-user-graduate text-amber-500 text-lg"></i>
+                    <span class="font-semibold text-gray-700">当前操作学生：</span>
+                    <span id="selectedStudentName" class="text-amber-600">未选中</span>
+                </div>
+                <div class="flex flex-wrap gap-2">
+                    <button class="quick-score bg-emerald-100 hover:bg-emerald-200 text-emerald-800 font-bold px-3 py-1.5 rounded-lg shadow-sm" data-delta="3">+3</button>
+                    <button class="quick-score bg-emerald-100 hover:bg-emerald-200 text-emerald-800 font-bold px-3 py-1.5 rounded-lg shadow-sm" data-delta="2">+2</button>
+                    <button class="quick-score bg-emerald-100 hover:bg-emerald-200 text-emerald-800 font-bold px-3 py-1.5 rounded-lg shadow-sm" data-delta="1">+1</button>
+                    <button class="quick-score bg-rose-100 hover:bg-rose-200 text-rose-700 font-bold px-3 py-1.5 rounded-lg shadow-sm" data-delta="-1">-1</button>
+                    <button class="quick-score bg-rose-100 hover:bg-rose-200 text-rose-700 font-bold px-3 py-1.5 rounded-lg shadow-sm" data-delta="-2">-2</button>
+                    <button class="quick-score bg-rose-100 hover:bg-rose-200 text-rose-700 font-bold px-3 py-1.5 rounded-lg shadow-sm" data-delta="-3">-3</button>
+                    <button id="customScoreBtn" class="bg-amber-100 hover:bg-amber-200 text-amber-700 font-bold px-3 py-1.5 rounded-lg shadow-sm flex items-center gap-1"><i class="fas fa-sliders-h"></i> 自定</button>
+                </div>
+            </div>
+            <p class="text-xs text-center text-gray-400 mt-2">✨ 点击学生卡片选中，使用上方按钮加减分（每次需填写原因）✨</p>
+        </div>
+
+        <!-- 分组视图提示 -->
+        <div id="groupActionHint" class="mb-5 bg-white/80 rounded-2xl shadow-md p-3 text-center text-indigo-600 hidden border border-indigo-100 text-sm">
+            <i class="fas fa-arrows-alt mr-1"></i> 拖拽卡片移动成员；小组顶部按钮可对全组快速加减分（需填写原因）
+        </div>
+
+        <!-- 动态容器 -->
+        <div id="dynamicContainer" class="relative min-h-[400px]"></div>
+        <div id="emptyHint" class="hidden text-center py-12 text-gray-400 text-base bg-white/50 rounded-2xl mt-4">🎈 暂无学生，请批量导入或手动添加～</div>
+    </div>
+
+    <script>
+        // ---------- 全局数据 ----------
+        let appData = { classes: [], currentClassId: null };
+        const STORAGE_KEY = 'ClassProSystemV2';
+
+        function genId() { return Date.now() + '-' + Math.random().toString(36).substr(2, 8); }
+        function escapeHtml(str) { if(!str) return ''; return str.replace(/[&<>]/g, m => ({'&':'&amp;','<':'&lt;','>':'&gt;'}[m])); }
+
+        function getDefaultClass() {
+            const s1=genId(), s2=genId(), s3=genId(), s4=genId();
+            return {
+                id: genId(), name: "星辰三(4)班",
+                students: [
+                    { id: s1, name: "林恬恬", score: 28, history: [] },
+                    { id: s2, name: "江小乐", score: 42, history: [] },
+                    { id: s3, name: "唐果果", score: 33, history: [] },
+                    { id: s4, name: "欧阳明", score: 15, history: [] }
+                ],
+                groups: []
+            };
+        }
+
+        function saveToLocal() { 
+            localStorage.setItem(STORAGE_KEY, JSON.stringify({ classes: appData.classes, currentClassId: appData.currentClassId })); 
+        }
+
+        // 确保班级列表非空且 currentClassId 有效
+        function ensureValidClasses() {
+            if (!appData.classes || appData.classes.length === 0) {
+                const defaultCls = getDefaultClass();
+                appData.classes = [defaultCls];
+                appData.currentClassId = defaultCls.id;
+                saveToLocal();
+                return;
+            }
+            const exists = appData.classes.some(c => c.id === appData.currentClassId);
+            if (!exists && appData.classes.length > 0) {
+                appData.currentClassId = appData.classes[0].id;
+                saveToLocal();
+            }
+        }
+
+        function loadData() {
+            const raw = localStorage.getItem(STORAGE_KEY);
+            if (raw) {
+                try {
+                    const p = JSON.parse(raw);
+                    if (p.classes && Array.isArray(p.classes)) {
+                        appData.classes = p.classes;
+                        appData.currentClassId = p.currentClassId || null;
+                        // 补全缺失的 groups 和 history 字段
+                        for (let cls of appData.classes) {
+                            if (!cls.groups) cls.groups = [];
+                            for (let s of cls.students) if (!s.history) s.history = [];
+                        }
+                    }
+                } catch(e) { console.warn(e); }
+            }
+            // 最终确保数据有效
+            ensureValidClasses();
+        }
+
+        function getCurrentClass() { 
+            ensureValidClasses();
+            return appData.classes.find(c => c.id === appData.currentClassId); 
+        }
+        function saveCurrentClass() { saveToLocal(); renderAll(); }
+
+        // 泰文理由说明
+        function showReasonModal(isIncrement, defaultDelta, onConfirm, targetName = null) {
+            const reasonsList = isIncrement ? 
+                ["🌟 ตอบคำถาม", "📖 ตั้งใจฟัง", "🤝 ร่วมมือดี", "🏅 ช่วยเหลือเพื่อน", "✨ ส่งงานครบ"] :
+                ["📵 ลืมอุปกรณ์", "💬 คุยในชั้น", "📅 ไม่ส่งงาน", "🚫 ไม่ร่วมกิจกรรม", "⏰ มาสาย"];
+            const modal = document.createElement('div');
+            modal.className = 'fixed inset-0 flex items-center justify-center z-50';
+            modal.innerHTML = `
+                <div class="absolute inset-0 bg-black/40 backdrop-blur-sm"></div>
+                <div class="relative bg-white rounded-2xl max-w-md w-full p-5 shadow-2xl border-2 border-amber-200">
+                    <h3 class="text-xl font-bold mb-3">${isIncrement ? '🎉 加分理由' : '⚠️ 减分理由'} (${defaultDelta>0?'+'+defaultDelta:defaultDelta}分) ${targetName ? `· ${escapeHtml(targetName)}` : ''}</h3>
+                    <div class="flex flex-wrap gap-2 mb-3">
+                        ${reasonsList.map(r => `<button class="quick-reason bg-amber-50 hover:bg-amber-100 px-3 py-1.5 rounded-full text-sm font-medium">${r}</button>`).join('')}
+                    </div>
+                    <input id="customReason" class="w-full border-2 border-amber-200 rounded-xl p-2 mb-3 text-sm" placeholder="✏️ เหตุผลอื่นๆ (ระบุ)" autocomplete="off">
+                    <div class="flex justify-end gap-2">
+                        <button id="cancelModal" class="px-4 py-1.5 bg-gray-200 rounded-full font-medium">取消</button>
+                        <button id="confirmModal" class="px-4 py-1.5 bg-amber-500 text-white rounded-full font-bold">确认</button>
+                    </div>
+                </div>
+            `;
+            document.body.appendChild(modal);
+            const close = () => modal.remove();
+            modal.querySelectorAll('.quick-reason').forEach(btn => btn.addEventListener('click', () => { modal.querySelector('#customReason').value = btn.innerText; }));
+            modal.querySelector('#confirmModal').addEventListener('click', () => {
+                let reason = modal.querySelector('#customReason').value.trim();
+                if(!reason){ alert("กรุณากรอกหรือเลือกเหตุผล (请填写或选择原因)"); return; }
+                onConfirm(reason);
+                close();
+            });
+            modal.querySelector('#cancelModal').addEventListener('click', close);
+            modal.querySelector('.absolute').addEventListener('click', close);
+        }
+
+        function modifyStudentScore(studentId, delta, reasonText) {
+            const curr = getCurrentClass();
+            const stu = curr?.students.find(s=>s.id===studentId);
+            if(!stu) return;
+            stu.score += delta;
+            stu.history.push({ id: genId(), timestamp: new Date().toLocaleString(), delta, reason: reasonText, type: delta>0?'加分':'减分' });
+            saveCurrentClass();
+        }
+
+        function groupScoreModify(groupId, delta, reasonText) {
+            const curr = getCurrentClass();
+            const group = curr?.groups.find(g=>g.id===groupId);
+            if(!group) return;
+            const members = curr.students.filter(s=>group.memberIds.includes(s.id));
+            if(members.length === 0) return;
+            members.forEach(m => { 
+                m.score += delta; 
+                m.history.push({ id: genId(), timestamp: new Date().toLocaleString(), delta, reason: `【小组共进】${reasonText}`, type: delta>0?'加分':'减分' }); 
+            });
+            saveCurrentClass();
+        }
+
+        function createSparkles() {
+            for (let i = 0; i < 35; i++) {
+                const star = document.createElement('div');
+                star.className = 'sparkle-star';
+                star.innerHTML = ['✨', '⭐', '🌟', '💫', '🎉', '🎊', '🏅'][Math.floor(Math.random() * 7)];
+                star.style.left = Math.random() * window.innerWidth + 'px';
+                star.style.top = Math.random() * window.innerHeight + 'px';
+                star.style.fontSize = (Math.random() * 24 + 16) + 'px';
+                document.body.appendChild(star);
+                setTimeout(() => star.remove(), 1100);
+            }
+        }
+
+        // 滚动点名
+        function startRollCall() {
+            const curr = getCurrentClass();
+            if (!curr || curr.students.length === 0) {
+                alert("🎲 暂无学生，请先添加再进行点名～");
+                return;
+            }
+            const students = curr.students;
+            const modalDiv = document.createElement('div');
+            modalDiv.className = 'fixed inset-0 z-50 flex items-center justify-center';
+            modalDiv.innerHTML = `
+                <div class="absolute inset-0 bg-black/50 backdrop-blur-md"></div>
+                <div class="relative bg-gradient-to-br from-white to-amber-50 rounded-2xl w-80 md:w-96 p-6 shadow-2xl text-center border-2 border-amber-300">
+                    <div class="text-2xl mb-2">🎲 幸运滚动点名 🎲</div>
+                    <div id="rollingNameDisplay" class="text-4xl md:text-5xl font-black text-amber-600 my-5 py-4 px-2 bg-amber-100/70 rounded-xl rolling-name shadow-inner">✨ 准备 ✨</div>
+                    <button id="revealBtn" class="bg-amber-500 hover:bg-amber-600 text-white font-bold py-3 px-6 rounded-full shadow transition w-full text-base">🎉 揭晓今日之星 🎉</button>
+                    <button id="closeRollModal" class="mt-3 text-gray-400 text-xs underline">关闭</button>
+                </div>
+            `;
+            document.body.appendChild(modalDiv);
+            const displayDiv = modalDiv.querySelector('#rollingNameDisplay');
+            const revealBtn = modalDiv.querySelector('#revealBtn');
+            const closeBtn = modalDiv.querySelector('#closeRollModal');
+            let rollingInterval = null;
+            let isRolling = true;
+            let currentRollingStudent = null;
+
+            function startRolling() {
+                if (rollingInterval) clearInterval(rollingInterval);
+                rollingInterval = setInterval(() => {
+                    if (!isRolling) return;
+                    const randomIndex = Math.floor(Math.random() * students.length);
+                    currentRollingStudent = students[randomIndex];
+                    displayDiv.innerHTML = escapeHtml(currentRollingStudent.name);
+                    displayDiv.classList.add('scale-105');
+                    setTimeout(() => displayDiv.classList.remove('scale-105'), 70);
+                }, 60);
+            }
+            startRolling();
+
+            function reveal() {
+                if (!isRolling) return;
+                isRolling = false;
+                if (rollingInterval) clearInterval(rollingInterval);
+                const finalStudent = currentRollingStudent || students[Math.floor(Math.random() * students.length)];
+                displayDiv.innerHTML = `✨ ${escapeHtml(finalStudent.name)} ✨`;
+                displayDiv.classList.add('card-flip-animation');
+                createSparkles();
+                revealBtn.disabled = true;
+                revealBtn.innerText = `🎊 恭喜 ${escapeHtml(finalStudent.name)} 🎊`;
+                revealBtn.classList.remove('bg-amber-500');
+                revealBtn.classList.add('bg-emerald-500', 'cursor-default');
+                setTimeout(() => {
+                    if (modalDiv && modalDiv.parentNode) modalDiv.remove();
+                }, 5000);
+            }
+            revealBtn.addEventListener('click', reveal);
+            closeBtn.addEventListener('click', () => {
+                if (rollingInterval) clearInterval(rollingInterval);
+                modalDiv.remove();
+            });
+            modalDiv.querySelector('.absolute').addEventListener('click', () => {
+                if (rollingInterval) clearInterval(rollingInterval);
+                modalDiv.remove();
+            });
+        }
+
+        // 全班学生视图
+        function renderAllStudents() {
+            const curr = getCurrentClass();
+            if(!curr || curr.students.length===0) return `<div class="text-center py-12 text-gray-400">📭 暂无学生，请批量导入～</div>`;
+            let html = `<div class="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-5">`;
+            curr.students.forEach(std => {
+                const selectedClass = (selectedStudentId === std.id) ? 'selected' : '';
+                html += `
+                    <div class="bg-white rounded-xl shadow-md p-4 relative transition-all cursor-pointer student-card ${selectedClass}" data-student-id="${std.id}">
+                        <div class="absolute top-2 right-2 z-10">
+                            <button class="studentMenuBtn w-8 h-8 rounded-full bg-gray-100 flex items-center justify-center hover:bg-gray-200" data-id="${std.id}"><i class="fas fa-ellipsis-v text-gray-600 text-sm"></i></button>
+                        </div>
+                        <div class="text-center mt-2">
+                            <div class="student-name text-gray-800">${escapeHtml(std.name)}</div>
+                            <div class="student-score font-bold">${std.score}</div>
+                            <div class="badge-text text-amber-500 mt-1">✨ 积分小英雄 ✨</div>
+                        </div>
+                    </div>
+                `;
+            });
+            html += `</div>`;
+            return html;
+        }
+
+        function renderSimpleStudentCard(student, currentGroupId) {
+            return `
+                <div draggable="true" class="student-drag-card bg-white rounded-xl shadow-md cursor-grab relative border border-amber-100 hover:shadow-md transition-all" data-student-id="${student.id}" data-group-id="${currentGroupId}">
+                    <div class="drag-name font-bold text-center text-gray-800 truncate">${escapeHtml(student.name)}</div>
+                    <div class="drag-score font-bold text-center">${student.score}</div>
+                    <div class="absolute top-2 right-2"><i class="fas fa-grip-vertical text-amber-300 text-xs"></i></div>
+                </div>
+            `;
+        }
+
+        function renderGroupViewWithDrag() {
+            const curr = getCurrentClass();
+            if(!curr) return `<div>班级加载错误</div>`;
+            const allStudents = curr.students;
+            if(allStudents.length===0) return `<div class="text-center py-12 text-gray-400">✨ 暂未添加萌新，请先批量导入 ✨</div>`;
+            let groups = [...(curr.groups || [])];
+            groups.sort((a,b) => {
+                let numA = parseInt(a.groupName.match(/\d+/)?.[0]||999);
+                let numB = parseInt(b.groupName.match(/\d+/)?.[0]||999);
+                return numA - numB;
+            });
+            const groupColors = ['group-border-1','group-border-2','group-border-3','group-border-4','group-border-5','group-border-6'];
+            let html = `<div class="space-y-6"><div class="text-sm text-indigo-600 mb-3 font-semibold bg-white/60 inline-block px-3 py-1 rounded-full"><i class="fas fa-arrows-alt mr-1"></i> 拖拽卡片移动成员 | 小组加减分影响全组</div>`;
+            groups.forEach((g, idx) => {
+                const members = allStudents.filter(s=>g.memberIds.includes(s.id));
+                const borderClass = groupColors[idx % groupColors.length];
+                html += `<div class="bg-white rounded-xl shadow-md overflow-hidden mb-6 ${borderClass}" data-group-id="${g.id}">
+                    <div class="bg-amber-50 px-4 py-2.5 border-b border-amber-100">
+                        <div class="flex flex-wrap justify-between items-center gap-2">
+                            <div class="flex items-center gap-2">
+                                <i class="fas fa-users text-amber-600"></i>
+                                <span class="group-title font-bold text-gray-800">${escapeHtml(g.groupName)}</span>
+                                <span class="group-member-count text-gray-500 bg-white/50 rounded-full px-2 py-0.5">${members.length}人</span>
+                            </div>
+                            <div class="flex flex-wrap gap-1.5">
+                                <button class="group-quick-score bg-emerald-100 hover:bg-emerald-200 text-emerald-800 font-bold px-2 py-1 rounded-md text-xs" data-group-id="${g.id}" data-delta="3">+3</button>
+                                <button class="group-quick-score bg-emerald-100 hover:bg-emerald-200 text-emerald-800 font-bold px-2 py-1 rounded-md text-xs" data-group-id="${g.id}" data-delta="2">+2</button>
+                                <button class="group-quick-score bg-emerald-100 hover:bg-emerald-200 text-emerald-800 font-bold px-2 py-1 rounded-md text-xs" data-group-id="${g.id}" data-delta="1">+1</button>
+                                <button class="group-quick-score bg-rose-100 hover:bg-rose-200 text-rose-700 font-bold px-2 py-1 rounded-md text-xs" data-group-id="${g.id}" data-delta="-1">-1</button>
+                                <button class="group-quick-score bg-rose-100 hover:bg-rose-200 text-rose-700 font-bold px-2 py-1 rounded-md text-xs" data-group-id="${g.id}" data-delta="-2">-2</button>
+                                <button class="group-quick-score bg-rose-100 hover:bg-rose-200 text-rose-700 font-bold px-2 py-1 rounded-md text-xs" data-group-id="${g.id}" data-delta="-3">-3</button>
+                                <button class="group-custom-score bg-amber-100 hover:bg-amber-200 text-amber-700 font-bold px-2 py-1 rounded-md text-xs" data-group-id="${g.id}"><i class="fas fa-sliders-h mr-1"></i>自定</button>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="p-4 drop-zone" data-group-id="${g.id}">
+                `;
+                members.forEach(m => { html += renderSimpleStudentCard(m, g.id); });
+                html += `</div></div>`;
+            });
+            const groupedIds = new Set(groups.flatMap(g=>g.memberIds));
+            const ungroupedStudents = allStudents.filter(s=>!groupedIds.has(s.id));
+            html += `<div class="bg-white rounded-xl shadow-md overflow-hidden border-l-8 border-gray-400 mt-6">
+                <div class="bg-gray-100 px-4 py-2 font-bold text-gray-700 text-base">预备队员 (未分组) — 可拖入小组</div>
+                <div class="p-4 drop-zone" data-group-id="ungrouped">`;
+            ungroupedStudents.forEach(m => { html += renderSimpleStudentCard(m, "ungrouped"); });
+            html += `</div></div></div>`;
+            return html;
+        }
+
+        let currentView = 'all';
+        let selectedStudentId = null;
+
+        function renderAll() {
+            ensureValidClasses();  // 再次确保班级存在
+            const container = document.getElementById('dynamicContainer');
+            const emptyDiv = document.getElementById('emptyHint');
+            const actionBar = document.getElementById('scoreActionBar');
+            const groupHint = document.getElementById('groupActionHint');
+            const curr = getCurrentClass();
+            if(!curr || curr.students.length===0) { 
+                container.innerHTML = ''; 
+                emptyDiv.classList.remove('hidden');
+                actionBar.classList.add('hidden');
+                groupHint.classList.add('hidden');
+            } else {
+                emptyDiv.classList.add('hidden');
+                if(currentView === 'all') {
+                    container.innerHTML = renderAllStudents();
+                    attachStudentCardSelection();
+                    attachStudentMenuEvents();
+                    actionBar.classList.remove('hidden');
+                    groupHint.classList.add('hidden');
+                    updateSelectedStudentDisplay();
+                    bindScoreActionEvents();
+                } else {
+                    container.innerHTML = renderGroupViewWithDrag();
+                    attachDragDropEvents();
+                    attachGroupQuickEvents();
+                    attachStudentMenuEventsForGroup();
+                    actionBar.classList.add('hidden');
+                    groupHint.classList.remove('hidden');
+                    selectedStudentId = null;
+                }
+            }
+            renderClassSelect();
+        }
+
+        // 事件绑定 (完整保留)
+        function attachStudentCardSelection() { document.querySelectorAll('.student-card').forEach(card => { card.addEventListener('click', (e) => { if(e.target.closest('.studentMenuBtn')) return; selectedStudentId = card.dataset.studentId; updateSelectedStudentDisplay(); renderAll(); }); }); }
+        function updateSelectedStudentDisplay() { const nameSpan = document.getElementById('selectedStudentName'); if(selectedStudentId) { const curr = getCurrentClass(); const student = curr?.students.find(s=>s.id===selectedStudentId); nameSpan.innerText = student ? escapeHtml(student.name) : '未选中'; } else { nameSpan.innerText = '未选中'; } }
+        function bindScoreActionEvents() { document.querySelectorAll('.quick-score').forEach(btn => { const handler = () => { if(!selectedStudentId) { alert("请先点击学生卡片选中一名学生"); return; } const delta = parseInt(btn.dataset.delta); const student = getCurrentClass().students.find(s=>s.id===selectedStudentId); if(!student) return; showReasonModal(delta>0, delta, (reason) => { modifyStudentScore(selectedStudentId, delta, reason); renderAll(); updateSelectedStudentDisplay(); }, student.name); }; btn.removeEventListener('click', btn._h); btn.addEventListener('click', handler); btn._h = handler; }); const customBtn = document.getElementById('customScoreBtn'); if(customBtn) { customBtn.onclick = () => { if(!selectedStudentId) { alert("请先选中学生"); return; } let val = prompt("输入分数变化 (正数加分,负数减分):","0"); if(val===null) return; let delta = parseInt(val); if(isNaN(delta)) return; const student = getCurrentClass().students.find(s=>s.id===selectedStudentId); showReasonModal(delta>0, delta, (reason) => { modifyStudentScore(selectedStudentId, delta, reason); renderAll(); updateSelectedStudentDisplay(); }, student?.name); }; } }
+        function attachGroupQuickEvents() { document.querySelectorAll('.group-quick-score').forEach(btn => { const handler = (e) => { e.stopPropagation(); const groupId = btn.dataset.groupId; const delta = parseInt(btn.dataset.delta); const group = getCurrentClass().groups.find(g=>g.id===groupId); if(!group) return; showReasonModal(delta>0, delta, (reason) => { groupScoreModify(groupId, delta, reason); renderAll(); }, `小组「${group.groupName}」全体`); }; btn.removeEventListener('click', btn._gq); btn.addEventListener('click', handler); btn._gq = handler; }); document.querySelectorAll('.group-custom-score').forEach(btn => { const handler = (e) => { e.stopPropagation(); const groupId = btn.dataset.groupId; let val = prompt("每位成员加减分数：", "0"); if(val===null) return; let delta = parseInt(val); if(isNaN(delta)) return; const group = getCurrentClass().groups.find(g=>g.id===groupId); if(!group) return; showReasonModal(delta>0, delta, (reason) => { groupScoreModify(groupId, delta, reason); renderAll(); }, `小组「${group.groupName}」全体`); }; btn.removeEventListener('click', btn._gc); btn.addEventListener('click', handler); btn._gc = handler; }); }
+        function attachDragDropEvents() { const dragCards = document.querySelectorAll('.student-drag-card'); const dropZones = document.querySelectorAll('.drop-zone'); dragCards.forEach(card => { card.setAttribute('draggable', 'true'); card.addEventListener('dragstart', (e) => { e.dataTransfer.setData('text/plain', JSON.stringify({ studentId: card.dataset.studentId, fromGroupId: card.dataset.groupId })); e.dataTransfer.effectAllowed = 'move'; card.classList.add('opacity-50'); }); card.addEventListener('dragend', (e) => { card.classList.remove('opacity-50'); }); }); dropZones.forEach(zone => { zone.addEventListener('dragover', (e) => { e.preventDefault(); zone.classList.add('drop-zone-highlight'); }); zone.addEventListener('dragleave', () => { zone.classList.remove('drop-zone-highlight'); }); zone.addEventListener('drop', (e) => { e.preventDefault(); zone.classList.remove('drop-zone-highlight'); const rawData = e.dataTransfer.getData('text/plain'); if(!rawData) return; const { studentId, fromGroupId } = JSON.parse(rawData); const targetGroupId = zone.dataset.groupId; const curr = getCurrentClass(); if(fromGroupId !== 'ungrouped') { const fromGroup = curr.groups.find(g=>g.id === fromGroupId); if(fromGroup) fromGroup.memberIds = fromGroup.memberIds.filter(id=> id !== studentId); } if(targetGroupId !== 'ungrouped') { let targetGroup = curr.groups.find(g=>g.id === targetGroupId); if(targetGroup && !targetGroup.memberIds.includes(studentId)) targetGroup.memberIds.push(studentId); } saveCurrentClass(); renderAll(); }); }); }
+        function attachStudentMenuEvents() { document.querySelectorAll('.studentMenuBtn').forEach(btn => { btn.onclick = (e) => { e.stopPropagation(); const studentId = btn.dataset.id; const curr = getCurrentClass(); const student = curr.students.find(s=>s.id===studentId); if(!student) return; let inGroup = null; for(let g of curr.groups) if(g.memberIds.includes(studentId)) { inGroup = g; break; } const modalDiv = document.createElement('div'); modalDiv.className = 'fixed inset-0 z-50 flex items-center justify-center'; modalDiv.innerHTML = `<div class="absolute inset-0 bg-black/40"></div><div class="relative bg-white rounded-2xl w-72 p-4 shadow-xl"><ul><li class="editName p-2 hover:bg-amber-50 cursor-pointer font-medium">✏️ 编辑姓名</li><li class="deleteStu p-2 hover:bg-red-50 text-red-600 cursor-pointer font-medium">🗑️ 删除学生</li>${inGroup ? `<li class="removeFromGroup p-2 hover:bg-orange-100 cursor-pointer font-medium">🚫 移出小组 (${escapeHtml(inGroup.groupName)})</li>` : ''}</ul><button class="closeMenu mt-3 w-full bg-gray-200 rounded-full py-1 text-sm">关闭</button></div>`; document.body.appendChild(modalDiv); const close = () => modalDiv.remove(); modalDiv.querySelector('.closeMenu').addEventListener('click', close); modalDiv.querySelector('.editName')?.addEventListener('click', () => { let newName = prompt("新名字", student.name); if(newName?.trim()){ student.name = newName.trim(); saveCurrentClass(); renderAll(); } close(); }); modalDiv.querySelector('.deleteStu')?.addEventListener('click', () => { if(confirm(`删除${student.name}?`)){ curr.students = curr.students.filter(s=>s.id!==studentId); for(let g of curr.groups) g.memberIds = g.memberIds.filter(id=>id!==studentId); if(selectedStudentId === studentId) selectedStudentId = null; saveCurrentClass(); renderAll(); } close(); }); if(inGroup) modalDiv.querySelector('.removeFromGroup')?.addEventListener('click', () => { let reason = prompt("填写移出小组原因:", "行为记录"); if(reason !== null){ inGroup.memberIds = inGroup.memberIds.filter(id=>id!==studentId); student.history.push({ id:genId(), timestamp: new Date().toLocaleString(), delta:0, reason:`移出小组[${inGroup.groupName}]原因:${reason}`, type:"系统"}); saveCurrentClass(); renderAll(); } close(); }); modalDiv.querySelector('.absolute').addEventListener('click', close); }; }); }
+        function attachStudentMenuEventsForGroup() { attachStudentMenuEvents(); }
+        function showRankingModal() { const curr = getCurrentClass(); if(!curr?.students.length) { alert("暂无学生"); return; } const sorted = [...curr.students].sort((a,b)=>b.score-a.score); let html = `<div class="fixed inset-0 z-50 flex items-center justify-center"><div class="absolute inset-0 bg-black/50 backdrop-blur-sm"></div><div class="relative bg-white rounded-2xl w-11/12 max-w-md p-5 max-h-[70vh] overflow-auto shadow-xl"><h2 class="text-2xl font-bold mb-3 text-center">🏆 积分荣耀榜 🏆</h2>`; sorted.forEach((s,idx) => { let medal = idx===0?'🥇': idx===1?'🥈': idx===2?'🥉':'📌'; html += `<div class="flex justify-between items-center border-b py-2 text-base"><span class="rank-student-name text-gray-800">${medal} ${escapeHtml(s.name)}</span><span class="text-red-500 font-bold text-lg">${s.score}分</span></div>`; }); html += `<button id="closeRankBtn" class="mt-4 bg-amber-500 w-full py-2 rounded-full text-white font-bold">关闭</button></div></div>`; const div = document.createElement('div'); div.innerHTML = html; document.body.appendChild(div); div.querySelector('#closeRankBtn').addEventListener('click',()=>div.remove()); div.querySelector('.absolute').addEventListener('click',()=>div.remove()); }
+        function randomGrouping() { const curr = getCurrentClass(); if(!curr?.students.length){ alert("无学生"); return; } let groupCount = prompt("请输入分组数量 (例如 3 组):", "3"); let count = parseInt(groupCount); if(isNaN(count) || count<1) return; let shuffled = [...curr.students]; for(let i=shuffled.length-1;i>0;i--){ const j=Math.floor(Math.random()*(i+1)); [shuffled[i],shuffled[j]]=[shuffled[j],shuffled[i]]; } const newGroups = []; let idx=0; for(let g=1; g<=count; g++){ const memberIds = []; const remaining = shuffled.length - idx; let size = Math.ceil(remaining / (count - g + 1)); for(let i=0;i<size && idx<shuffled.length;i++){ memberIds.push(shuffled[idx++].id); } newGroups.push({ id: genId(), groupName: `第${g}组`, memberIds }); } curr.groups = newGroups; saveCurrentClass(); currentView = 'group'; renderAll(); alert(`✨ 已生成 ${count} 个活力小组，快去小组作战页面试试拖拽吧 ✨`); }
+        function batchImportNames() { const curr = getCurrentClass(); const modalDiv = document.createElement('div'); modalDiv.className = 'fixed inset-0 z-50 flex items-center justify-center'; modalDiv.innerHTML = `<div class="absolute inset-0 bg-black/50"></div><div class="relative bg-white rounded-2xl w-11/12 max-w-lg p-5 shadow-xl"><h3 class="font-bold text-lg mb-1">📝 批量导入小英雄</h3><p class="text-xs text-gray-500 mb-2">一行一个姓名</p><textarea id="batchNamesInput" rows="5" class="w-full border rounded-xl p-2 my-2 text-sm"></textarea><div class="flex justify-end gap-2"><button id="cancelBatch" class="px-4 py-1 rounded-full bg-gray-200 text-sm">取消</button><button id="confirmBatch" class="px-4 py-1 bg-amber-500 text-white rounded-full text-sm font-bold">导入</button></div></div>`; document.body.appendChild(modalDiv); const close = () => modalDiv.remove(); modalDiv.querySelector('#cancelBatch').addEventListener('click', close); modalDiv.querySelector('#confirmBatch').addEventListener('click', () => { const text = modalDiv.querySelector('#batchNamesInput').value; const lines = text.split(/\r?\n/).filter(l=>l.trim().length>0); let added=0; for(let name of lines){ name = name.trim(); if(name && !curr.students.some(s=>s.name===name)){ curr.students.push({ id: genId(), name, score:0, history:[] }); added++; } } if(added) saveCurrentClass(); alert(`🎉 成功添加 ${added} 名同学`); close(); renderAll(); }); modalDiv.querySelector('.absolute').addEventListener('click', close); }
+        function exportAllHistory() { const curr = getCurrentClass(); let rows = [["学生","时间","分数变动","原因","类型"]]; for(let s of curr.students){ for(let h of s.history){ rows.push([s.name, h.timestamp, h.delta, h.reason, h.type]); } } if(rows.length===1) { alert("暂无成长记录"); return; } let csv = rows.map(r=>r.join(",")).join("\n"); let blob = new Blob(["\uFEFF"+csv], {type:"text/csv;charset=utf-8"}); let a = document.createElement('a'); a.href=URL.createObjectURL(blob); a.download=`${curr.name}_成长足迹.csv`; a.click(); URL.revokeObjectURL(a.href); }
+        function renderClassSelect() { 
+            ensureValidClasses();  // 确保下拉时班级不为空
+            const sel = document.getElementById('classSelect'); 
+            if(!sel) return; 
+            sel.innerHTML = ''; 
+            appData.classes.forEach(c => { 
+                let op = document.createElement('option'); 
+                op.value = c.id; 
+                op.textContent = c.name; 
+                if(c.id === appData.currentClassId) op.selected = true; 
+                sel.appendChild(op); 
+            }); 
+        }
+        function switchClass(e) { appData.currentClassId = e.target.value; selectedStudentId = null; saveToLocal(); renderAll(); }
+        function addNewClass() { 
+            let name = prompt("请输入新班级名称", `新班级${appData.classes.length+1}`); 
+            if(name && name.trim()) { 
+                const newCls = { id: genId(), name: name.trim(), students: [], groups: [] }; 
+                appData.classes.push(newCls); 
+                appData.currentClassId = newCls.id; 
+                selectedStudentId = null; 
+                saveToLocal(); 
+                renderAll(); 
+            } 
+        }
+        function deleteCurrentClass() { 
+            ensureValidClasses();
+            if(appData.classes.length === 1) { 
+                if(confirm("删除后重置默认班级，确定吗？")) { 
+                    appData.classes = []; 
+                    const defaultCls = getDefaultClass(); 
+                    appData.classes = [defaultCls]; 
+                    appData.currentClassId = defaultCls.id; 
+                    selectedStudentId = null; 
+                    saveToLocal(); 
+                    renderAll(); 
+                    alert(`🎈 已重置全新班级「${defaultCls.name}」`); 
+                } 
+                return; 
+            } 
+            const current = getCurrentClass(); 
+            if(!current) return; 
+            if(confirm(`确定删除班级「${current.name}」吗？所有数据将丢失。`)) { 
+                appData.classes = appData.classes.filter(c => c.id !== appData.currentClassId); 
+                appData.currentClassId = appData.classes[0].id; 
+                selectedStudentId = null; 
+                saveToLocal(); 
+                renderAll(); 
+            } 
+        }
+        function bindGlobalMenu() { 
+            document.getElementById('viewAllBtn').onclick = () => { currentView='all'; selectedStudentId = null; renderAll(); }; 
+            document.getElementById('viewGroupBtn').onclick = () => { currentView='group'; selectedStudentId = null; renderAll(); }; 
+            document.getElementById('rankShowBtn').onclick = showRankingModal; 
+            document.getElementById('randomCallBtn').onclick = startRollCall; 
+            document.getElementById('randomGroupBtn').onclick = randomGrouping; 
+            document.getElementById('batchModalBtn').onclick = batchImportNames; 
+            document.getElementById('exportAllHistoryBtn').onclick = exportAllHistory; 
+            document.getElementById('classSelect').onchange = switchClass; 
+            document.getElementById('addClassBtn').onclick = addNewClass; 
+            document.getElementById('deleteClassBtn').onclick = deleteCurrentClass; 
+        }
+
+        loadData();
+        bindGlobalMenu();
+        renderAll();
+    </script>
+</body>
+</html>
